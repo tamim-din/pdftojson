@@ -1,10 +1,11 @@
 <resources>
     <string name="app_name">PDF to JSON</string>
-    <string name="app_subtitle">Structured Text Extractor</string>
+    <string name="app_subtitle">Bangla &amp; English Structured Extractor</string>
     <string name="upload_card_title">Select a PDF Document</string>
-    <string name="upload_card_subtitle">Only .pdf files are accepted. Text, paragraphs, and page structure are preserved cleanly in JSON.</string>
+    <string name="upload_card_subtitle">Only .pdf files are accepted. Automatically uses Bangla + English OCR when PDF fonts are broken or scanned.</string>
     <string name="upload_pdf_button">Upload PDF</string>
     <string name="upload_another_button">Upload Another PDF</string>
+    <string name="force_ocr_label">Always use Bangla+Eng OCR</string>
     <string name="json_log_title">JSON Output Log</string>
     <string name="copy_button">Copy</string>
     <string name="copied_button">Copied</string>
@@ -21,5 +22,8 @@
     <string name="error_not_pdf">Please select a valid PDF (.pdf) file.</string>
     <string name="error_empty_file">The selected PDF file appears to be empty or unreadable.</string>
     <string name="error_encrypted">This PDF is password-protected or encrypted and cannot be extracted.</string>
-    <string name="no_text_warning">No selectable text layer found (this PDF may contain scanned images only).</string>
+    <string name="no_text_warning">No readable text found in this PDF.</string>
+    <string name="method_pdf_text">Direct PDF Text</string>
+    <string name="method_ocr">Bangla + Eng OCR</string>
+    <string name="method_repaired">Offline Repaired Text</string>
 </resources>

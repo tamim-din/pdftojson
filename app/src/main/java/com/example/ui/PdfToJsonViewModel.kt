@@ -30,6 +30,7 @@ data class PdfScreenState(
   val uiState: PdfUiState = PdfUiState.Idle,
   val viewMode: JsonViewMode = JsonViewMode.STRUCTURED,
   val isWordWrapEnabled: Boolean = true,
+  val forceOcr: Boolean = false,
   val copiedRecently: Boolean = false,
   val highlightedJson: AnnotatedString = AnnotatedString(""),
 )
@@ -41,23 +42,52 @@ class PdfToJsonViewModel(application: Application) : AndroidViewModel(applicatio
   private val _screenState = MutableStateFlow(PdfScreenState())
   val screenState: StateFlow<PdfScreenState> = _screenState.asStateFlow()
 
+  private var lastSelectedUri: Uri? = null
   private var parseJob: Job? = null
   private var copyResetJob: Job? = null
 
   fun onPdfSelected(uri: Uri?) {
     if (uri == null) return
+    lastSelectedUri = uri
+    extractUri(uri, forceOcr = _screenState.value.forceOcr)
+  }
+
+  fun onToggleForceOcr(enabled: Boolean) {
+    _screenState.update { it.copy(forceOcr = enabled) }
+    val uri = lastSelectedUri
+    if (uri != null && _screenState.value.uiState !is PdfUiState.Loading) {
+      extractUri(uri, forceOcr = enabled)
+    }
+  }
+
+  private fun extractUri(uri: Uri, forceOcr: Boolean) {
     parseJob?.cancel()
     parseJob =
       viewModelScope.launch {
         _screenState.update {
           it.copy(
-            uiState = PdfUiState.Loading(fileName = null),
+            uiState = PdfUiState.Loading(statusMessage = null),
             copiedRecently = false,
             highlightedJson = AnnotatedString(""),
           )
         }
 
-        when (val outcome = repository.extractPdfToJson(uri)) {
+        val outcome =
+          repository.extractPdfToJson(
+            uri = uri,
+            forceOcr = forceOcr,
+            onProgress = { status ->
+              _screenState.update { state ->
+                if (state.uiState is PdfUiState.Loading) {
+                  state.copy(uiState = PdfUiState.Loading(statusMessage = status))
+                } else {
+                  state
+                }
+              }
+            },
+          )
+
+        when (outcome) {
           is ParseOutcome.Success -> {
             val activeJson = outcome.result.jsonForMode(_screenState.value.viewMode)
             val highlighted = buildHighlightedJson(activeJson)
@@ -112,6 +142,7 @@ class PdfToJsonViewModel(application: Application) : AndroidViewModel(applicatio
   fun onClearLog() {
     parseJob?.cancel()
     copyResetJob?.cancel()
+    lastSelectedUri = null
     _screenState.update {
       it.copy(
         uiState = PdfUiState.Idle,

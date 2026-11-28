@@ -16,6 +16,8 @@ import org.json.JSONObject
 
 class PdfParserRepository(private val context: Context) {
 
+  private val ocrProcessor = PdfOcrProcessor(context)
+
   sealed class ParseOutcome {
     data class Success(val result: PdfExtractionResult) : ParseOutcome()
 
@@ -29,7 +31,11 @@ class PdfParserRepository(private val context: Context) {
     UNKNOWN,
   }
 
-  suspend fun extractPdfToJson(uri: Uri): ParseOutcome =
+  suspend fun extractPdfToJson(
+    uri: Uri,
+    forceOcr: Boolean = false,
+    onProgress: (String) -> Unit = {},
+  ): ParseOutcome =
     withContext(Dispatchers.IO) {
       val startTimeMs = System.currentTimeMillis()
       ensurePdfBoxInitialized()
@@ -65,6 +71,14 @@ class PdfParserRepository(private val context: Context) {
 
         val effectiveSize = if (fileMeta.sizeBytes > 0L) fileMeta.sizeBytes else copiedBytes
 
+        onProgress("Inspecting PDF structure…")
+        var totalPages: Int
+        var docTitle = ""
+        var docAuthor = ""
+        var docSubject = ""
+        var docCreator = ""
+        val rawPages = mutableListOf<String>()
+
         PDDocument.load(tempFile).use { document ->
           if (document.isEncrypted) {
             return@withContext ParseOutcome.Failure(
@@ -73,7 +87,13 @@ class PdfParserRepository(private val context: Context) {
             )
           }
 
-          val totalPages = document.numberOfPages
+          totalPages = document.numberOfPages
+          val docInfo = document.documentInformation
+          docTitle = docInfo?.title?.trim().orEmpty()
+          docAuthor = docInfo?.author?.trim().orEmpty()
+          docSubject = docInfo?.subject?.trim().orEmpty()
+          docCreator = docInfo?.creator?.trim().orEmpty()
+
           val stripper =
             PDFTextStripper().apply {
               sortByPosition = true
@@ -83,97 +103,134 @@ class PdfParserRepository(private val context: Context) {
               suppressDuplicateOverlappingText = true
             }
 
-          val pagesArray = JSONArray()
-          val fullTextBuilder = StringBuilder()
-          var totalLines = 0
-          var totalWords = 0
-          var totalCharacters = 0
-
           for (pageNumber in 1..totalPages) {
             stripper.startPage = pageNumber
             stripper.endPage = pageNumber
+            rawPages.add(stripper.getText(document).orEmpty())
+          }
+        }
 
-            val rawPageText = stripper.getText(document) ?: ""
-            val normalizedPageText = normalizePageText(rawPageText)
+        val rawCombined = rawPages.joinToString("\n")
+        val requiresOcr = forceOcr || BengaliTextNormalizer.needsVisualOcr(rawCombined)
 
-            if (normalizedPageText.isNotEmpty()) {
-              if (fullTextBuilder.isNotEmpty()) {
-                fullTextBuilder.append("\n\n")
-              }
-              fullTextBuilder.append(normalizedPageText)
+        var extractionMethod = ExtractionMethod.PDF_TEXT
+        var ocrFallbackNotice: String? = null
+        val finalPageTexts: List<String>
+
+        if (requiresOcr) {
+          val ocrResult =
+            runCatching {
+              ocrProcessor.extractTextViaOcr(tempFile, onProgress)
             }
-
-            val pageLines =
-              normalizedPageText
-                .split('\n')
-                .map { it.trimEnd() }
-                .filter { it.isNotEmpty() }
-
-            val pageParagraphs = extractParagraphs(normalizedPageText)
-
-            totalLines += pageLines.size
-            totalWords += countWords(normalizedPageText)
-            totalCharacters += normalizedPageText.length
-
-            val pageObject =
-              JSONObject().apply {
-                put("pageNumber", pageNumber)
-                put("lineCount", pageLines.size)
-                put("text", normalizedPageText)
-                put("paragraphs", JSONArray(pageParagraphs))
-                put("lines", JSONArray(pageLines))
+          if (ocrResult.isSuccess) {
+            val ocrPages = ocrResult.getOrThrow()
+            extractionMethod = ExtractionMethod.BANGLA_ENGLISH_OCR
+            finalPageTexts = ocrPages.map { normalizePageText(it.text) }
+          } else {
+            val errMsg = ocrResult.exceptionOrNull()?.localizedMessage ?: "Network unavailable"
+            extractionMethod = ExtractionMethod.LOCAL_REPAIRED_FALLBACK
+            ocrFallbackNotice =
+              "Bangla OCR model unavailable ($errMsg). Connect to the internet once to auto-download the ~5 MB Bangla OCR pack for broken PDF fonts."
+            finalPageTexts =
+              rawPages.map { raw ->
+                normalizePageText(BengaliTextNormalizer.repairOfflineFallback(raw))
               }
-            pagesArray.put(pageObject)
+          }
+        } else {
+          finalPageTexts =
+            rawPages.map { raw ->
+              normalizePageText(BengaliTextNormalizer.repairOfflineFallback(raw))
+            }
+        }
+
+        val pagesArray = JSONArray()
+        val fullTextBuilder = StringBuilder()
+        var totalLines = 0
+        var totalWords = 0
+        var totalCharacters = 0
+
+        finalPageTexts.forEachIndexed { index, normalizedPageText ->
+          val pageNumber = index + 1
+          if (normalizedPageText.isNotEmpty()) {
+            if (fullTextBuilder.isNotEmpty()) {
+              fullTextBuilder.append("\n\n")
+            }
+            fullTextBuilder.append(normalizedPageText)
           }
 
-          val fullText = fullTextBuilder.toString()
-          val hasExtractableText = fullText.isNotBlank()
+          val pageLines =
+            normalizedPageText
+              .split('\n')
+              .map { it.trimEnd() }
+              .filter { it.isNotEmpty() }
 
-          val docInfo = document.documentInformation
-          val metadataJson =
+          val pageParagraphs = extractParagraphs(normalizedPageText)
+
+          totalLines += pageLines.size
+          totalWords += countWords(normalizedPageText)
+          totalCharacters += normalizedPageText.length
+
+          val pageObject =
             JSONObject().apply {
-              put("title", docInfo?.title?.trim().orEmpty())
-              put("author", docInfo?.author?.trim().orEmpty())
-              put("subject", docInfo?.subject?.trim().orEmpty())
-              put("creator", docInfo?.creator?.trim().orEmpty())
+              put("pageNumber", pageNumber)
+              put("lineCount", pageLines.size)
+              put("text", normalizedPageText)
+              put("paragraphs", JSONArray(pageParagraphs))
+              put("lines", JSONArray(pageLines))
             }
-
-          val structuredObject =
-            JSONObject().apply {
-              put("fileName", fileMeta.displayName)
-              put("fileSizeBytes", effectiveSize)
-              put("totalPages", totalPages)
-              put("hasExtractableText", hasExtractableText)
-              put("metadata", metadataJson)
-              put("fullText", fullText)
-              put("pages", pagesArray)
-            }
-
-          val pagesOnlyObject =
-            JSONObject().apply {
-              put("fileName", fileMeta.displayName)
-              put("totalPages", totalPages)
-              put("pages", pagesArray)
-            }
-
-          val durationMs = (System.currentTimeMillis() - startTimeMs).coerceAtLeast(1L)
-
-          return@withContext ParseOutcome.Success(
-            PdfExtractionResult(
-              fileName = fileMeta.displayName,
-              fileSizeBytes = effectiveSize,
-              totalPages = totalPages,
-              totalLines = totalLines,
-              totalWords = totalWords,
-              totalCharacters = totalCharacters,
-              hasExtractableText = hasExtractableText,
-              structuredJson = structuredObject.toString(2),
-              pagesOnlyJson = pagesOnlyObject.toString(2),
-              compactJson = structuredObject.toString(),
-              extractionDurationMs = durationMs,
-            )
-          )
+          pagesArray.put(pageObject)
         }
+
+        val fullText = fullTextBuilder.toString()
+        val hasExtractableText = fullText.isNotBlank()
+
+        val metadataJson =
+          JSONObject().apply {
+            put("title", docTitle)
+            put("author", docAuthor)
+            put("subject", docSubject)
+            put("creator", docCreator)
+          }
+
+        val structuredObject =
+          JSONObject().apply {
+            put("fileName", fileMeta.displayName)
+            put("fileSizeBytes", effectiveSize)
+            put("totalPages", totalPages)
+            put("extractionMethod", extractionMethod.jsonValue)
+            put("hasExtractableText", hasExtractableText)
+            put("metadata", metadataJson)
+            put("fullText", fullText)
+            put("pages", pagesArray)
+          }
+
+        val pagesOnlyObject =
+          JSONObject().apply {
+            put("fileName", fileMeta.displayName)
+            put("totalPages", totalPages)
+            put("extractionMethod", extractionMethod.jsonValue)
+            put("pages", pagesArray)
+          }
+
+        val durationMs = (System.currentTimeMillis() - startTimeMs).coerceAtLeast(1L)
+
+        return@withContext ParseOutcome.Success(
+          PdfExtractionResult(
+            fileName = fileMeta.displayName,
+            fileSizeBytes = effectiveSize,
+            totalPages = totalPages,
+            totalLines = totalLines,
+            totalWords = totalWords,
+            totalCharacters = totalCharacters,
+            hasExtractableText = hasExtractableText,
+            extractionMethod = extractionMethod,
+            ocrFallbackNotice = ocrFallbackNotice,
+            structuredJson = structuredObject.toString(2),
+            pagesOnlyJson = pagesOnlyObject.toString(2),
+            compactJson = structuredObject.toString(),
+            extractionDurationMs = durationMs,
+          )
+        )
       } catch (_: InvalidPasswordException) {
         return@withContext ParseOutcome.Failure(
           errorType = ErrorType.ENCRYPTED_PDF,

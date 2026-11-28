@@ -6,6 +6,12 @@ enum class JsonViewMode {
   COMPACT,
 }
 
+enum class ExtractionMethod(val jsonValue: String) {
+  PDF_TEXT("pdf_text"),
+  BANGLA_ENGLISH_OCR("bangla_english_ocr"),
+  LOCAL_REPAIRED_FALLBACK("pdf_text_repaired"),
+}
+
 data class PdfExtractionResult(
   val fileName: String,
   val fileSizeBytes: Long,
@@ -14,6 +20,8 @@ data class PdfExtractionResult(
   val totalWords: Int,
   val totalCharacters: Int,
   val hasExtractableText: Boolean,
+  val extractionMethod: ExtractionMethod,
+  val ocrFallbackNotice: String? = null,
   val structuredJson: String,
   val pagesOnlyJson: String,
   val compactJson: String,
@@ -30,7 +38,7 @@ data class PdfExtractionResult(
 sealed interface PdfUiState {
   data object Idle : PdfUiState
 
-  data class Loading(val fileName: String?) : PdfUiState
+  data class Loading(val statusMessage: String? = null) : PdfUiState
 
   data class Success(val result: PdfExtractionResult) : PdfUiState
 

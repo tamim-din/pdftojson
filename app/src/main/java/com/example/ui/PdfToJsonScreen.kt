@@ -43,6 +43,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.WrapText
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -63,6 +64,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -89,8 +91,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
+import com.example.data.ExtractionMethod
 import com.example.data.JsonViewMode
-import com.example.data.PdfExtractionResult
 import com.example.data.PdfUiState
 import com.example.ui.theme.ConsoleColors
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -152,6 +154,8 @@ fun PdfToJsonScreen(viewModel: PdfToJsonViewModel = viewModel()) {
             AppHeader()
             UploadPdfCard(
               uiState = state.uiState,
+              forceOcr = state.forceOcr,
+              onToggleForceOcr = viewModel::onToggleForceOcr,
               onUploadClick = launchPdfPicker,
             )
           }
@@ -169,11 +173,13 @@ fun PdfToJsonScreen(viewModel: PdfToJsonViewModel = viewModel()) {
       } else {
         Column(
           modifier = Modifier.fillMaxSize().widthIn(max = 640.dp),
-          verticalArrangement = Arrangement.spacedBy(14.dp),
+          verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
           AppHeader()
           UploadPdfCard(
             uiState = state.uiState,
+            forceOcr = state.forceOcr,
+            onToggleForceOcr = viewModel::onToggleForceOcr,
             onUploadClick = launchPdfPicker,
           )
           JsonLogBox(
@@ -255,6 +261,8 @@ private fun AppHeader() {
 @Composable
 private fun UploadPdfCard(
   uiState: PdfUiState,
+  forceOcr: Boolean,
+  onToggleForceOcr: (Boolean) -> Unit,
   onUploadClick: () -> Unit,
 ) {
   val isIdleOrError = uiState is PdfUiState.Idle || uiState is PdfUiState.Error
@@ -293,8 +301,8 @@ private fun UploadPdfCard(
     tonalElevation = 2.dp,
   ) {
     Column(
-      modifier = Modifier.fillMaxWidth().padding(16.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
+      modifier = Modifier.fillMaxWidth().padding(14.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
       when (uiState) {
         is PdfUiState.Success -> {
@@ -306,7 +314,7 @@ private fun UploadPdfCard(
           ) {
             Box(
               modifier =
-                Modifier.size(44.dp)
+                Modifier.size(42.dp)
                   .clip(RoundedCornerShape(12.dp))
                   .background(MaterialTheme.colorScheme.secondaryContainer),
               contentAlignment = Alignment.Center,
@@ -337,13 +345,26 @@ private fun UploadPdfCard(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
+            val methodLabel =
+              when (result.extractionMethod) {
+                ExtractionMethod.BANGLA_ENGLISH_OCR -> stringResource(R.string.method_ocr)
+                ExtractionMethod.LOCAL_REPAIRED_FALLBACK -> stringResource(R.string.method_repaired)
+                ExtractionMethod.PDF_TEXT -> stringResource(R.string.method_pdf_text)
+              }
+            MetricPill(
+              label = methodLabel,
+              highlight = result.extractionMethod == ExtractionMethod.BANGLA_ENGLISH_OCR,
+            )
             MetricPill(label = "${result.totalPages} pages")
             MetricPill(label = "${result.totalLines} lines")
             MetricPill(label = "${result.totalWords} words")
-            MetricPill(label = "${result.totalCharacters} chars")
           }
 
-          if (!result.hasExtractableText) {
+          val noticeText =
+            result.ocrFallbackNotice
+              ?: if (!result.hasExtractableText) stringResource(R.string.no_text_warning) else null
+
+          if (noticeText != null) {
             Surface(
               shape = RoundedCornerShape(12.dp),
               color = MaterialTheme.colorScheme.tertiaryContainer,
@@ -360,7 +381,7 @@ private fun UploadPdfCard(
                   modifier = Modifier.size(18.dp),
                 )
                 Text(
-                  text = stringResource(R.string.no_text_warning),
+                  text = noticeText,
                   style = MaterialTheme.typography.bodyMedium,
                   color = MaterialTheme.colorScheme.onTertiaryContainer,
                 )
@@ -376,7 +397,7 @@ private fun UploadPdfCard(
           ) {
             Box(
               modifier =
-                Modifier.size(46.dp)
+                Modifier.size(44.dp)
                   .clip(RoundedCornerShape(14.dp))
                   .background(MaterialTheme.colorScheme.primaryContainer),
               contentAlignment = Alignment.Center,
@@ -403,6 +424,36 @@ private fun UploadPdfCard(
             }
           }
         }
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier.weight(1f),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.AutoAwesome,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(18.dp),
+          )
+          Text(
+            text = stringResource(R.string.force_ocr_label),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+        }
+        Switch(
+          checked = forceOcr,
+          onCheckedChange = onToggleForceOcr,
+          enabled = uiState !is PdfUiState.Loading,
+          modifier = Modifier.testTag("force_ocr_switch"),
+        )
       }
 
       Button(
@@ -436,15 +487,26 @@ private fun UploadPdfCard(
 }
 
 @Composable
-private fun MetricPill(label: String) {
+private fun MetricPill(label: String, highlight: Boolean = false) {
   Surface(
     shape = RoundedCornerShape(8.dp),
-    color = MaterialTheme.colorScheme.surfaceVariant,
+    color =
+      if (highlight) {
+        MaterialTheme.colorScheme.secondaryContainer
+      } else {
+        MaterialTheme.colorScheme.surfaceVariant
+      },
   ) {
     Text(
       text = label,
       style = MaterialTheme.typography.labelSmall,
-      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      color =
+        if (highlight) {
+          MaterialTheme.colorScheme.onSecondaryContainer
+        } else {
+          MaterialTheme.colorScheme.onSurfaceVariant
+        },
+      fontWeight = if (highlight) FontWeight.SemiBold else FontWeight.Normal,
       modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
     )
   }
@@ -651,7 +713,7 @@ private fun JsonLogBox(
               )
               Spacer(modifier = Modifier.height(14.dp))
               Text(
-                text = stringResource(R.string.loading_message),
+                text = uiState.statusMessage ?: stringResource(R.string.loading_message),
                 style = MaterialTheme.typography.bodyMedium,
                 color = ConsoleColors.TextDefault,
                 textAlign = TextAlign.Center,
