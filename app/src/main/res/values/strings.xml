@@ -1,0 +1,25 @@
+<resources>
+    <string name="app_name">PDF to JSON</string>
+    <string name="app_subtitle">Structured Text Extractor</string>
+    <string name="upload_card_title">Select a PDF Document</string>
+    <string name="upload_card_subtitle">Only .pdf files are accepted. Text, paragraphs, and page structure are preserved cleanly in JSON.</string>
+    <string name="upload_pdf_button">Upload PDF</string>
+    <string name="upload_another_button">Upload Another PDF</string>
+    <string name="json_log_title">JSON Output Log</string>
+    <string name="copy_button">Copy</string>
+    <string name="copied_button">Copied</string>
+    <string name="copied_snackbar">JSON copied to clipboard</string>
+    <string name="clear_button_desc">Clear extracted JSON log</string>
+    <string name="wrap_toggle_desc">Toggle line wrapping</string>
+    <string name="mode_structured">Full JSON</string>
+    <string name="mode_pages">Pages Only</string>
+    <string name="mode_compact">Minified</string>
+    <string name="empty_log_title">Waiting for PDF input</string>
+    <string name="empty_log_subtitle">Tap Upload PDF above to pick a file from your file manager. All extracted text will appear here formatted as JSON.</string>
+    <string name="loading_message">Parsing PDF pages &amp; formatting JSON…</string>
+    <string name="error_title">Unable to read PDF</string>
+    <string name="error_not_pdf">Please select a valid PDF (.pdf) file.</string>
+    <string name="error_empty_file">The selected PDF file appears to be empty or unreadable.</string>
+    <string name="error_encrypted">This PDF is password-protected or encrypted and cannot be extracted.</string>
+    <string name="no_text_warning">No selectable text layer found (this PDF may contain scanned images only).</string>
+</resources>

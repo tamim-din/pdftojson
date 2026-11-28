@@ -1,0 +1,6 @@
+{
+  "name": "PDF to JSON",
+  "description": "Upload PDF files and extract all formatted text into clean, structured JSON with one-tap copy.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
